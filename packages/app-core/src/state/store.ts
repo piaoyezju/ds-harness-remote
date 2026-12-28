@@ -2,6 +2,8 @@ import { isAcpManagedBackend } from '../lib/workspace-key'
 import { chatImageAttachmentReference, createChatImageLoader } from '../services/chat-image-loader'
 import { connectionLog } from '../services/connection-log'
 import { cursorNativeId, foldAcpHistory, readAcpHistory } from '../services/cursor'
+import { createNotificationExitHandler } from '../services/foreground-exit'
+import { foregroundService } from '../services/foreground-service'
 import { loadWorkspacePreview } from '../services/workspace-file-preview'
 import type { ChatImage, RemoteSession } from '../types'
 import { create } from 'zustand'
@@ -144,6 +146,16 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ error: undefined })
   },
 }))
+
+// The ongoing Android notification's Exit action disconnects this client and
+// stops its foreground service without signing out or clearing saved hosts.
+const handleNotificationExit = createNotificationExitHandler(
+  () => useAppStore.getState().disconnect(),
+  () => foregroundService.stop(),
+)
+foregroundService.onExitRequested(() => {
+  void handleNotificationExit()
+})
 
 export const readToolHistoryDetail = async (params: {threadId: string; detailId: string}, signal: AbortSignal): Promise<unknown> => {
   return runtime.connection.requireCodex().request('dsh/historyDetail', params, signal)

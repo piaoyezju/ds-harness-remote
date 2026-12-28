@@ -64,6 +64,7 @@ const NO_FORMAT_KEYS = [
   'remote_status_connected',
   'remote_status_reconnecting',
   'remote_status_connecting',
+  'remote_notification_exit',
   'live_task_status_running',
   'live_task_status_waiting',
 ] as const

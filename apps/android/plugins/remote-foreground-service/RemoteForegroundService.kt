@@ -31,12 +31,14 @@ import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.IconCompat
 import com.facebook.react.ReactApplication
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactContext
 import com.facebook.react.jstasks.HeadlessJsTaskConfig
 import com.facebook.react.jstasks.HeadlessJsTaskContext
+import com.facebook.react.modules.core.DeviceEventManagerModule
 import java.security.MessageDigest
 import java.util.UUID
 
@@ -71,6 +73,8 @@ class RemoteForegroundService : Service() {
   private var connectedHostName = ""
   private var connectionStatus = "connecting"
   private var liveTask: LiveTaskData? = null
+  private var exitRequested = false
+  private val exitFallback = Runnable { handleExitFallback() }
 
   private val samsungOngoing = Build.VERSION.SDK_INT >= 35 && Build.MANUFACTURER.equals("samsung", true)
   private fun configuredScene(key: String) = packageManager
@@ -87,11 +91,17 @@ class RemoteForegroundService : Service() {
 
   @Suppress("DEPRECATION")
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    if (intent?.action == ACTION_EXIT) {
+      requestExitFromNotification()
+      return START_NOT_STICKY
+    }
     val receiver = intent?.getParcelableExtra<ResultReceiver>(EXTRA_RESULT)
     if (intent?.action != ACTION_START) {
       stopSelf()
       return START_NOT_STICKY
     }
+    exitRequested = false
+    Handler(Looper.getMainLooper()).removeCallbacks(exitFallback)
     try {
       createChannel()
       liveTask = currentLiveTask
@@ -115,6 +125,64 @@ class RemoteForegroundService : Service() {
   }
 
   override fun onBind(intent: Intent?): IBinder? = null
+
+  private fun notificationExitPendingIntent(): PendingIntent {
+    val intent = Intent(this, RemoteForegroundService::class.java).setAction(ACTION_EXIT)
+    return PendingIntent.getService(
+      this,
+      EXIT_REQUEST_CODE,
+      intent,
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+  }
+
+  private fun addExitAction(builder: NotificationCompat.Builder): NotificationCompat.Builder {
+    val action = NotificationCompat.Action.Builder(
+      IconCompat.createWithResource(this, R.drawable.ic_remote_exit),
+      getString(R.string.remote_notification_exit),
+      notificationExitPendingIntent(),
+    ).build()
+    return builder.addAction(action)
+  }
+
+  /**
+   * The JS connection owns authentication and transports. Ask its store to
+   * disconnect normally instead of only removing this notification; the
+   * disconnect then calls stop() and releases the wake locks.
+   */
+  private fun requestExitFromNotification() {
+    if (exitRequested) return
+    exitRequested = true
+    val context = taskContext
+    if (context == null || taskId == null) {
+      stopAfterExitRequest()
+      return
+    }
+    try {
+      context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+        .emit(EVENT_EXIT_REQUESTED, null)
+    } catch (e: Throwable) {
+      Log.w("RemoteForegroundService", "Could not deliver notification exit to JS: ${e.message}")
+      stopAfterExitRequest()
+      return
+    }
+    // If JS cannot answer (destroyed/busy runtime), still remove the ongoing
+    // notification and release the CPU/Wi-Fi locks. The JS-side disconnect
+    // handler normally completes well before this deadline.
+    Handler(Looper.getMainLooper()).postDelayed(exitFallback, EXIT_FALLBACK_DELAY_MS)
+  }
+
+  private fun handleExitFallback() {
+    if (!exitRequested || running !== this) return
+    Log.w("RemoteForegroundService", "Notification exit was not acknowledged by JS; stopping service")
+    stopAfterExitRequest()
+  }
+
+  private fun stopAfterExitRequest() {
+    releaseRuntime()
+    stopForeground(STOP_FOREGROUND_REMOVE)
+    stopSelf()
+  }
 
   override fun onConfigurationChanged(newConfig: Configuration) {
     super.onConfigurationChanged(newConfig)
@@ -193,6 +261,7 @@ class RemoteForegroundService : Service() {
   }
 
   override fun onDestroy() {
+    Handler(Looper.getMainLooper()).removeCallbacks(exitFallback)
     releaseRuntime()
     stopForeground(STOP_FOREGROUND_REMOVE)
     super.onDestroy()
@@ -341,6 +410,7 @@ class RemoteForegroundService : Service() {
           .setCategory(NotificationCompat.CATEGORY_SERVICE)
           .setOngoing(true)
           .setOnlyAlertOnce(true)
+          .also { addExitAction(it) }
           .build()
 
         val builder = NotificationCompat.Builder(this, LIVE_CHANNEL_ID)
@@ -355,6 +425,7 @@ class RemoteForegroundService : Service() {
           .setOnlyAlertOnce(true)
           .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
           .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+          .also { addExitAction(it) }
 
         if (Build.VERSION.SDK_INT >= 36) {
           // Xiaomi Android 17 renders promoted notification text almost white on
@@ -441,6 +512,7 @@ class RemoteForegroundService : Service() {
       .setOnlyAlertOnce(true)
       .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
       .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+      .also { addExitAction(it) }
       .apply {
         packageManager.getLaunchIntentForPackage(packageName)?.let { intent ->
           setContentIntent(PendingIntent.getActivity(
@@ -484,6 +556,10 @@ class RemoteForegroundService : Service() {
 
   companion object {
     private const val ACTION_START = "io.github.liguobao.dshremote.action.START"
+    private const val ACTION_EXIT = "io.github.liguobao.dshremote.action.EXIT"
+    private const val EXIT_REQUEST_CODE = 7400
+    private const val EXIT_FALLBACK_DELAY_MS = 3_000L
+    private const val EVENT_EXIT_REQUESTED = "remoteNotificationExitRequested"
     private const val EXTRA_RESULT = "result"
     private const val CHANNEL_ID = "remote_connection"
     private const val LIVE_CHANNEL_ID = "live_tasks"

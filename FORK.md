@@ -1,0 +1,43 @@
+# Personal fork notes
+
+This is a personal fork of [liguobao/ds-harness-remote](https://github.com/liguobao/ds-harness-remote), which is licensed under the MIT License.
+
+- `origin` points to this fork (`piaoyezju/ds-harness-remote`).
+- `upstream` points to the original project (`liguobao/ds-harness-remote`).
+
+## Android notification Exit action
+
+The long-lived custom branch is `custom/android-notification-exit`. It adds a localized **Exit / 退出** action to the ongoing remote-connection notification without disabling any upstream feature.
+
+Tapping the action:
+
+1. sends a native `remoteNotificationExitRequested` event to the running JS application;
+2. runs the normal `disconnect()` path once, sharing an in-flight request if the action is tapped repeatedly;
+3. clears the active carrier, recovery timers, streams and selected Host, then stops the foreground service, wake locks and Headless JS task;
+4. keeps the account signed in, leaving saved servers, login credentials and trusted Hosts untouched;
+5. releases the native service after three seconds even if JS cannot acknowledge the request.
+
+The action is added to the regular connection notification, the live-task notification and its public lock-screen version. It is not shown in unrelated task/attention alerts.
+
+Implementation entry points:
+
+- `apps/android/plugins/remote-foreground-service/RemoteForegroundService.kt`
+- `apps/android/plugins/remote-foreground-service/RemoteForegroundServiceModule.kt`
+- `apps/android/plugins/remote-notification-strings.cjs`
+- `packages/app-core/src/services/foreground-service.ts`
+- `packages/app-core/src/services/foreground-exit.ts`
+- `packages/app-core/src/state/store.ts`
+
+## Syncing upstream
+
+Run from a clean working tree:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/fork-sync-upstream.ps1 -NoPush
+```
+
+The script fetches `upstream/main`, fast-forwards the fork's local `main`, then merges the updated `main` into the currently checked-out custom branch. Without `-NoPush`, it also pushes the updated branches to `origin`.
+
+If upstream changes the same notification code, Git stops on a merge conflict. Resolve it, run the Android checks and rebuild before committing. After a sync, refresh workspace dependencies with `pnpm install --frozen-lockfile`, rebuild the shared packages, and rebuild the APK as described in [apps/android/README.md](apps/android/README.md).
+
+Keeping `main` as a clean mirror of upstream and putting personal changes on `custom/android-notification-exit` makes future fast-forwards and merges straightforward.

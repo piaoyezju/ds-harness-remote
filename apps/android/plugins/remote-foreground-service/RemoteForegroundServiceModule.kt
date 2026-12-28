@@ -19,6 +19,12 @@ class RemoteForegroundServiceModule(
   override fun getName(): String = "DshRemoteForegroundService"
 
   @ReactMethod
+  fun addListener(eventName: String) = Unit
+
+  @ReactMethod
+  fun removeListeners(count: Int) = Unit
+
+  @ReactMethod
   fun start(promise: Promise) {
     context.runOnUiQueueThread { RemoteForegroundService.start(context, promise) }
   }
@@ -247,4 +253,3 @@ class RemoteForegroundServiceModule(
     super.invalidate()
   }
 }
-

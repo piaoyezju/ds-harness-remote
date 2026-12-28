@@ -89,6 +89,12 @@ notifications and system notification settings. Notifications require a live con
 Android permission; the app does not add a push service. Sign-out and local reset clear private
 browsing state. There is no separate conversation-preview cleanup control.
 
+The ongoing remote-connection notification includes an **Exit** action (localized as “退出” in
+Simplified Chinese). It runs the same orderly disconnect as leaving a connection in the app:
+the current host is deselected, recovery and transports are canceled, and the foreground
+service, wake locks and Headless JS task are released. It does not sign out, clear saved login
+credentials or stop sessions running on the Host.
+
 The Host sidebar includes automation tasks: search and filter active/inactive tasks, inspect
 rules and records, delete a task, and open its session. Creation and updates use the Host's supported scheduling operations; task execution remains on the Host. Target-platform gaps are tracked in [TODO](../../docs/TODO.md).
 

@@ -1,6 +1,9 @@
 import { connectionLog } from './connection-log'
+import { createExitRequestBridge } from './foreground-exit'
 
 interface ForegroundServiceModule {
+  addListener?(eventName: string): void
+  removeListeners?(count: number): void
   notifyTask(hostId: string, sessionId: string, title: string, body: string): void
   notifyAttention?(hostId: string, deepLinkUrl: string, tag: string, title: string, body: string): void
   clearAttentionAlerts?(hostId: string): Promise<void> | void
@@ -51,6 +54,14 @@ function nativeModule(rn: typeof import('react-native')): ForegroundServiceModul
   if (native === undefined) throw new Error('Android connection service is missing. Rebuild and reinstall the APK.')
   return native
 }
+
+const exitRequestBridge = createExitRequestBridge(() => {
+  const rn = reactNative()
+  if (rn?.Platform.OS !== 'android') throw new Error('The notification exit action is Android-only.')
+  const native = nativeModule(rn)
+  if (typeof native.addListener !== 'function') throw new Error('This Android build does not support notification exit.')
+  return new rn.NativeEventEmitter(native as NonNullable<typeof rn.NativeModules.DshRemoteForegroundService>)
+})
 
 async function requestService(native: ForegroundServiceModule, phase: 'start' | 'stop'): Promise<void> {
   try {
@@ -121,6 +132,14 @@ export const foregroundService = {
     const rn = reactNative()
     if (rn?.Platform.OS !== 'android') return
     await nativeModule(rn).waitUntilStopped(lifetimeId)
+  },
+  /** Subscribe to the Exit action on Android's ongoing remote-connection notification. */
+  onExitRequested(listener: () => void): () => void {
+    try {
+      return exitRequestBridge.onRequested(listener)
+    } catch {
+      return () => undefined
+    }
   },
   async isIgnoringBatteryOptimizations(): Promise<boolean> {
     const rn = reactNative()
@@ -216,4 +235,3 @@ export const foregroundService = {
     }
   },
 }
-
