@@ -67,6 +67,11 @@ class RemoteForegroundServiceModule(
   }
 
   @ReactMethod
+  fun exitApp() {
+    context.runOnUiQueueThread { RemoteForegroundService.exitApplication(context) }
+  }
+
+  @ReactMethod
   fun setStatus(status: String, hostName: String, hostId: String, promise: Promise) {
     context.runOnUiQueueThread {
       RemoteForegroundService.setStatus(status, hostName, hostId)

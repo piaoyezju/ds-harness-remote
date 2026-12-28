@@ -147,11 +147,12 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 }))
 
-// The ongoing Android notification's Exit action disconnects this client and
-// stops its foreground service without signing out or clearing saved hosts.
+// The ongoing Android notification's Exit action disconnects this client,
+// stops its foreground service and closes the whole app without signing out.
 const handleNotificationExit = createNotificationExitHandler(
   () => useAppStore.getState().disconnect(),
   () => foregroundService.stop(),
+  () => foregroundService.exitApp(),
 )
 foregroundService.onExitRequested(() => {
   void handleNotificationExit()

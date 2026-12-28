@@ -33,13 +33,14 @@ export function createExitRequestBridge(createEmitter: () => ExitRequestEventEmi
 }
 
 /**
- * Run one orderly disconnect for an Exit action tapped on the ongoing Android
- * notification. Repeated taps share the in-flight request; stopping the native
- * service afterwards is idempotent and also covers a failed JS close.
+ * Run one orderly disconnect, then stop the native service and exit the whole
+ * app for an Exit action tapped on the ongoing Android notification. Repeated
+ * taps share the in-flight request; cleanup continues after a failed JS close.
  */
 export function createNotificationExitHandler(
   disconnect: () => Promise<void>,
   stopForegroundService: () => Promise<void>,
+  exitApplication: () => void,
 ): () => Promise<void> {
   let inFlight: Promise<void> | undefined
   return () => {
@@ -54,6 +55,11 @@ export function createNotificationExitHandler(
         await stopForegroundService()
       } catch {
         // A native-side fallback stops the service when the JS bridge cannot.
+      }
+      try {
+        exitApplication()
+      } catch {
+        // The native Exit fallback still finishes the task and process.
       }
     })()
     inFlight = current

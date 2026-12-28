@@ -3,6 +3,7 @@ package io.github.liguobao.dshremote
 import android.Manifest
 import android.content.pm.PackageManager
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -182,6 +183,7 @@ class RemoteForegroundService : Service() {
     releaseRuntime()
     stopForeground(STOP_FOREGROUND_REMOVE)
     stopSelf()
+    exitApplication(applicationContext)
   }
 
   override fun onConfigurationChanged(newConfig: Configuration) {
@@ -559,6 +561,7 @@ class RemoteForegroundService : Service() {
     private const val ACTION_EXIT = "io.github.liguobao.dshremote.action.EXIT"
     private const val EXIT_REQUEST_CODE = 7400
     private const val EXIT_FALLBACK_DELAY_MS = 3_000L
+    private const val EXIT_PROCESS_KILL_DELAY_MS = 250L
     private const val EVENT_EXIT_REQUESTED = "remoteNotificationExitRequested"
     private const val EXTRA_RESULT = "result"
     private const val CHANNEL_ID = "remote_connection"
@@ -920,6 +923,26 @@ class RemoteForegroundService : Service() {
     fun stop(context: Context) {
       running?.releaseRuntime()
       context.stopService(Intent(context, RemoteForegroundService::class.java))
+    }
+
+    /**
+     * Complete an explicit notification Exit: remove the app from Recents and
+     * terminate its process after the orderly JS disconnect and service stop.
+     * The caller must only invoke this from the user's Exit action.
+     */
+    fun exitApplication(context: Context) {
+      val appContext = context.applicationContext
+      Handler(Looper.getMainLooper()).post {
+        try {
+          val activityManager = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+          activityManager?.appTasks?.forEach { it.finishAndRemoveTask() }
+        } catch (e: Throwable) {
+          Log.w("RemoteForegroundService", "Could not remove app task while exiting: ${e.message}")
+        }
+        Handler(Looper.getMainLooper()).postDelayed({
+          android.os.Process.killProcess(android.os.Process.myPid())
+        }, EXIT_PROCESS_KILL_DELAY_MS)
+      }
     }
 
     fun setWorkspace(hostId: String, label: String) {

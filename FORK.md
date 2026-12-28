@@ -14,8 +14,9 @@ Tapping the action:
 1. sends a native `remoteNotificationExitRequested` event to the running JS application;
 2. runs the normal `disconnect()` path once, sharing an in-flight request if the action is tapped repeatedly;
 3. clears the active carrier, recovery timers, streams and selected Host, then stops the foreground service, wake locks and Headless JS task;
-4. keeps the account signed in, leaving saved servers, login credentials and trusted Hosts untouched;
-5. releases the native service after three seconds even if JS cannot acknowledge the request.
+4. removes the app's tasks from Recents (`finishAndRemoveTask`) and terminates the app process, so no UI, service or background process remains;
+5. keeps the account signed in, leaving saved servers, login credentials and trusted Hosts untouched for the next manual launch;
+6. finishes the service and exits the app from the native side after three seconds even if JS cannot acknowledge the request.
 
 The action is added to the regular connection notification, the live-task notification and its public lock-screen version. It is not shown in unrelated task/attention alerts.
 

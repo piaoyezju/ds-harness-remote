@@ -9,6 +9,7 @@ interface ForegroundServiceModule {
   clearAttentionAlerts?(hostId: string): Promise<void> | void
   start(): Promise<void>
   stop(): Promise<void>
+  exitApp?(): void
   setStatus(status: string, hostName: string, hostId: string): Promise<void>
   setWorkspace(hostId: string, label: string): Promise<void>
   waitUntilStopped(lifetimeId: string): Promise<void>
@@ -118,6 +119,16 @@ export const foregroundService = {
     const rn = reactNative()
     if (rn?.Platform.OS !== 'android') return
     await requestService(nativeModule(rn), 'stop')
+  },
+  /** Finish the Android task and process after the caller has disconnected and stopped the service. */
+  exitApp(): void {
+    const rn = reactNative()
+    if (rn?.Platform.OS !== 'android') return
+    try {
+      nativeModule(rn).exitApp?.()
+    } catch {
+      // Older native shells cannot finish the task; the service is already stopped.
+    }
   },
   async setStatus(status: 'connecting' | 'connected' | 'reconnecting', hostName = '', hostId = ''): Promise<void> {
     const rn = reactNative()
