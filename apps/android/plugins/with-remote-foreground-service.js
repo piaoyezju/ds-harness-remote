@@ -15,6 +15,18 @@ const SOURCE_DIR = path.join(__dirname, 'remote-foreground-service')
 const { stringLocales, writeStringResources } = require('./remote-notification-strings.cjs')
 
 const MAIN_ACTIVITY_ACTION_MODE_SNIPPET = `
+  override fun onResume() {
+    super.onResume()
+    // Keep the screen awake while DSH Remote is open in the foreground.
+    // onPause releases it so the system timeout applies in the background.
+    window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+  }
+
+  override fun onPause() {
+    window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    super.onPause()
+  }
+
   private var actionModeOriginViewRef: java.lang.ref.WeakReference<android.view.View>? = null
   private var activeActionModeRef: java.lang.ref.WeakReference<android.view.ActionMode>? = null
   private var inlineSelection: InlineSelection? = null

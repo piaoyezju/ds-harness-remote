@@ -409,7 +409,6 @@ class RemoteForegroundService : Service() {
         Color.parseColor(if (night) "#6F89FF" else "#3A56E6")
       }
       val dotRes = if (task.isWaitingInput) R.drawable.dot_live_task_waiting else R.drawable.dot_live_task_running
-      val badgeColor = Color.parseColor(if (night) "#6F89FF" else "#4D6BFE")
       val titleColor = if (night) Color.WHITE else Color.parseColor("#1F1F1F")
       val timeColor = if (night) Color.parseColor("#99FFFFFF") else Color.parseColor("#99000000")
 
@@ -435,39 +434,41 @@ class RemoteForegroundService : Service() {
           .setOnlyAlertOnce(true)
           .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
           .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-          .also { addExitAction(it) }
 
         // Custom fork: promoted ongoing (Now Bar / 持续活动) templates on One UI
         // hide action buttons and custom views. Keep the regular custom card so
         // the Exit button stays visible without expanding the notification.
         builder.setRequestPromotedOngoing(false)
         if (vivoScene == null && huaweiEvent == null) {
+          val hostLabel = connectedHostName.ifBlank { getString(R.string.app_name) }
+          val shortStatus = getString(if (task.isWaitingInput) R.string.live_task_status_waiting else R.string.live_task_status_running)
+          val headline = "$hostLabel · $shortStatus"
+          val sessionLine = titleWithCount.ifBlank { safeTitle }
           val expandedViews = RemoteViews(packageName, R.layout.notification_live_task).apply {
+            setViewVisibility(R.id.live_task_badge, View.GONE)
             setImageViewResource(R.id.live_task_status_dot, dotRes)
             setTextViewText(R.id.live_task_status_text, displayStatus)
             setTextColor(R.id.live_task_status_text, statusColor)
             setTextViewText(R.id.live_task_time, formatRelativeTime(task.updatedAtMs))
             setTextColor(R.id.live_task_time, timeColor)
-            setTextViewText(R.id.live_task_badge, task.badge.ifBlank { "D" })
-            setTextColor(R.id.live_task_badge, badgeColor)
-            setTextViewText(R.id.live_task_title, titleWithCount)
+            setTextViewText(R.id.live_task_title, headline)
             setTextColor(R.id.live_task_title, titleColor)
-            setTextViewText(R.id.live_task_summary, task.summary)
+            val detailLine = listOf(titleWithCount, task.summary).filter { it.isNotBlank() }.joinToString("\n")
+            setTextViewText(R.id.live_task_summary, detailLine)
             setTextColor(R.id.live_task_summary, timeColor)
-            setViewVisibility(R.id.live_task_summary, if (task.summary.isBlank()) View.GONE else View.VISIBLE)
+            setViewVisibility(R.id.live_task_summary, if (detailLine.isBlank()) View.GONE else View.VISIBLE)
             setOnClickPendingIntent(R.id.live_task_card, pendingIntent)
             bindExitButton(this)
           }
 
           val collapsedViews = RemoteViews(packageName, R.layout.notification_live_task_collapsed).apply {
-            setImageViewResource(R.id.live_task_status_dot, dotRes)
-            setTextViewText(R.id.live_task_status_text, displayStatus)
-            setTextColor(R.id.live_task_status_text, statusColor)
-            // Compact single row: badge + status dot + session title + Exit button.
-            setViewVisibility(R.id.live_task_status_text, View.GONE)
-            setTextViewText(R.id.live_task_badge, task.badge.ifBlank { "D" })
-            setTextColor(R.id.live_task_badge, badgeColor)
-            setTextViewText(R.id.live_task_title, safeTitle)
+            // Two clear lines: "Host · status" on top, session title underneath, Exit on the right.
+            setViewVisibility(R.id.live_task_badge, View.GONE)
+            setViewVisibility(R.id.live_task_status_dot, View.GONE)
+            setTextViewText(R.id.live_task_status_text, sessionLine)
+            setTextColor(R.id.live_task_status_text, timeColor)
+            setViewVisibility(R.id.live_task_status_text, if (sessionLine.isBlank()) View.GONE else View.VISIBLE)
+            setTextViewText(R.id.live_task_title, headline)
             setTextColor(R.id.live_task_title, titleColor)
             setOnClickPendingIntent(R.id.live_task_card_collapsed, pendingIntent)
             bindExitButton(this)
@@ -511,6 +512,12 @@ class RemoteForegroundService : Service() {
     // A blank workspace label must not degrade the title to a bare host name.
     val connectionTitle = if (showHost && workspaceLabel.isNotBlank()) islandLabel(workspaceLabel) else title
     val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    val hostHeadline = if (connectedHostName.isNotBlank()) connectedHostName else getString(R.string.app_name)
+    val hostSubline = when (connectionStatus) {
+      "connected" -> workspaceLabel.ifBlank { getString(R.string.remote_status_connected) }
+      "reconnecting" -> getString(R.string.remote_status_reconnecting)
+      else -> getString(R.string.remote_status_connecting)
+    }
     val openAppIntent = packageManager.getLaunchIntentForPackage(packageName)?.let { launch ->
       PendingIntent.getActivity(
         this@RemoteForegroundService, 0, launch,
@@ -518,9 +525,9 @@ class RemoteForegroundService : Service() {
       )
     }
     val connectionViews = RemoteViews(packageName, R.layout.notification_connection).apply {
-      setTextViewText(R.id.connection_title, connectionTitle)
+      setTextViewText(R.id.connection_title, hostHeadline)
       setTextColor(R.id.connection_title, Color.parseColor(if (night) "#FFFFFF" else "#1F1F1F"))
-      setTextViewText(R.id.connection_subtitle, getString(R.string.app_name))
+      setTextViewText(R.id.connection_subtitle, hostSubline)
       setTextColor(R.id.connection_subtitle, Color.parseColor(if (night) "#99FFFFFF" else "#99000000"))
       if (openAppIntent != null) setOnClickPendingIntent(R.id.connection_noti_card, openAppIntent)
       bindExitButton(this)
@@ -533,7 +540,6 @@ class RemoteForegroundService : Service() {
       .setOnlyAlertOnce(true)
       .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
       .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-      .also { addExitAction(it) }
       .setCustomContentView(connectionViews)
       .setCustomBigContentView(connectionViews)
       .setStyle(NotificationCompat.DecoratedCustomViewStyle())

@@ -26,6 +26,12 @@ On Samsung Android 16 (One UI), the upstream `requestPromotedOngoing` Now Bar ca
 - `notification_live_task.xml` — Exit in the expanded status row;
 - `notification_connection.xml` — a dedicated compact custom card with Exit for connecting / reconnecting / idle-connected states.
 
+Card copy is kept human-readable rather than showing the raw single-letter backend badge: the collapsed title is `Host · status` (for example `小新 · 运行中` or `小新 · 待确认`) with the current session title as the second line; the idle/ordinary connection card shows the host name with its connection status underneath. The main custom-view notifications do **not** also register `NotificationCompat` action buttons, so expanding a notification shows **only one Exit button** (inside the custom layout) rather than a second one below it. Only the lock-screen `publicVersion` keeps the standard action.
+
+## Keep screen on while app is open
+
+The fork's MainActivity patch (`onResume`/`onPause` in `plugins/with-remote-foreground-service.js`) adds `WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON` while the activity is resumed and removes it in `onPause`. DSH Remote therefore stays awake while open in the foreground, and normal screen-off timeouts apply immediately after leaving the app or locking the screen.
+
 Implementation entry points:
 
 - `apps/android/plugins/remote-foreground-service/RemoteForegroundService.kt`
