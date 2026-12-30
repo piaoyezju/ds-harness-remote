@@ -20,6 +20,12 @@ Tapping the action:
 
 The action is added to the regular connection notification, the live-task notification and its public lock-screen version. It is not shown in unrelated task/attention alerts.
 
+On Samsung Android 16 (One UI), the upstream `requestPromotedOngoing` Now Bar capsule template suppresses action buttons and custom views. This fork therefore disables promoted ongoing for the remote notification (`setRequestPromotedOngoing(false)` and Samsung ongoing extras disabled) and embeds an **Exit / 退出** button directly in the notification `RemoteViews` layouts:
+
+- `notification_live_task_collapsed.xml` — Exit visible even when the notification is collapsed;
+- `notification_live_task.xml` — Exit in the expanded status row;
+- `notification_connection.xml` — a dedicated compact custom card with Exit for connecting / reconnecting / idle-connected states.
+
 Implementation entry points:
 
 - `apps/android/plugins/remote-foreground-service/RemoteForegroundService.kt`

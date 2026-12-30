@@ -95,7 +95,9 @@ the current host is deselected, recovery and transports are canceled, and the fo
 service, wake locks and Headless JS task are released. The native side then removes the app
 from Recents and terminates its process, so Exit closes the entire app rather than leaving it
 in the background. Saved login credentials remain on disk, and sessions running on the Host
-are unaffected.
+are unaffected. To keep the Exit button visible on Samsung One UI without expanding a Now Bar
+capsule, the remote notification renders regular custom cards with an inline Exit button in
+both collapsed and expanded layouts rather than requesting promoted ongoing mode.
 
 The Host sidebar includes automation tasks: search and filter active/inactive tasks, inspect
 rules and records, delete a task, and open its session. Creation and updates use the Host's supported scheduling operations; task execution remains on the Host. Target-platform gaps are tracked in [TODO](../../docs/TODO.md).

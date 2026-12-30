@@ -77,7 +77,8 @@ class RemoteForegroundService : Service() {
   private var exitRequested = false
   private val exitFallback = Runnable { handleExitFallback() }
 
-  private val samsungOngoing = Build.VERSION.SDK_INT >= 35 && Build.MANUFACTURER.equals("samsung", true)
+  // Custom fork: disable Samsung ongoing capsule extras so Exit stays in the card.
+  private val samsungOngoing = false
   private fun configuredScene(key: String) = packageManager
     .getApplicationInfo(packageName, PackageManager.GET_META_DATA).metaData?.getString("$packageName.$key")
   private val huaweiEvent by lazy {
@@ -144,6 +145,13 @@ class RemoteForegroundService : Service() {
       notificationExitPendingIntent(),
     ).build()
     return builder.addAction(action)
+  }
+
+  private fun bindExitButton(views: RemoteViews) {
+    val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    views.setTextViewText(R.id.live_task_exit, getString(R.string.remote_notification_exit))
+    views.setTextColor(R.id.live_task_exit, Color.parseColor(if (night) "#FDA29B" else "#B42318"))
+    views.setOnClickPendingIntent(R.id.live_task_exit, notificationExitPendingIntent())
   }
 
   /**
@@ -429,19 +437,11 @@ class RemoteForegroundService : Service() {
           .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
           .also { addExitAction(it) }
 
-        if (Build.VERSION.SDK_INT >= 36) {
-          // Xiaomi Android 17 renders promoted notification text almost white on
-          // a white card, even with setColor/setColorized overrides. Keep the
-          // standard system template and ongoing lifecycle on that platform.
-          val promotedOngoing = !(Build.VERSION.SDK_INT == 37 && Build.MANUFACTURER.equals("xiaomi", true))
-          builder.setRequestPromotedOngoing(promotedOngoing)
-          // The promoted chip is what Fluid Cloud shows: the conversation, not the host name.
-          if (promotedOngoing && !timed) builder.setShortCriticalText(safeTitle)
-          if (task.summary.isNotBlank()) {
-            builder.setStyle(NotificationCompat.BigTextStyle().bigText(listOf(displayStatus, task.summary)
-              .filter { it.isNotBlank() }.joinToString("\n")))
-          }
-        } else if (!samsungOngoing && vivoScene == null && huaweiEvent == null) {
+        // Custom fork: promoted ongoing (Now Bar / 持续活动) templates on One UI
+        // hide action buttons and custom views. Keep the regular custom card so
+        // the Exit button stays visible without expanding the notification.
+        builder.setRequestPromotedOngoing(false)
+        if (vivoScene == null && huaweiEvent == null) {
           val expandedViews = RemoteViews(packageName, R.layout.notification_live_task).apply {
             setImageViewResource(R.id.live_task_status_dot, dotRes)
             setTextViewText(R.id.live_task_status_text, displayStatus)
@@ -456,17 +456,21 @@ class RemoteForegroundService : Service() {
             setTextColor(R.id.live_task_summary, timeColor)
             setViewVisibility(R.id.live_task_summary, if (task.summary.isBlank()) View.GONE else View.VISIBLE)
             setOnClickPendingIntent(R.id.live_task_card, pendingIntent)
+            bindExitButton(this)
           }
 
           val collapsedViews = RemoteViews(packageName, R.layout.notification_live_task_collapsed).apply {
             setImageViewResource(R.id.live_task_status_dot, dotRes)
             setTextViewText(R.id.live_task_status_text, displayStatus)
             setTextColor(R.id.live_task_status_text, statusColor)
+            // Compact single row: badge + status dot + session title + Exit button.
+            setViewVisibility(R.id.live_task_status_text, View.GONE)
             setTextViewText(R.id.live_task_badge, task.badge.ifBlank { "D" })
             setTextColor(R.id.live_task_badge, badgeColor)
             setTextViewText(R.id.live_task_title, safeTitle)
             setTextColor(R.id.live_task_title, titleColor)
             setOnClickPendingIntent(R.id.live_task_card_collapsed, pendingIntent)
+            bindExitButton(this)
           }
 
           builder.setCustomContentView(collapsedViews)
@@ -506,6 +510,21 @@ class RemoteForegroundService : Service() {
     val showHost = connectionStatus == "connected" && connectedHostName.isNotEmpty()
     // A blank workspace label must not degrade the title to a bare host name.
     val connectionTitle = if (showHost && workspaceLabel.isNotBlank()) islandLabel(workspaceLabel) else title
+    val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    val openAppIntent = packageManager.getLaunchIntentForPackage(packageName)?.let { launch ->
+      PendingIntent.getActivity(
+        this@RemoteForegroundService, 0, launch,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+      )
+    }
+    val connectionViews = RemoteViews(packageName, R.layout.notification_connection).apply {
+      setTextViewText(R.id.connection_title, connectionTitle)
+      setTextColor(R.id.connection_title, Color.parseColor(if (night) "#FFFFFF" else "#1F1F1F"))
+      setTextViewText(R.id.connection_subtitle, getString(R.string.app_name))
+      setTextColor(R.id.connection_subtitle, Color.parseColor(if (night) "#99FFFFFF" else "#99000000"))
+      if (openAppIntent != null) setOnClickPendingIntent(R.id.connection_noti_card, openAppIntent)
+      bindExitButton(this)
+    }
     return NotificationCompat.Builder(this, CHANNEL_ID)
       .setSmallIcon(R.mipmap.ic_launcher_foreground)
       .setContentTitle(connectionTitle)
@@ -515,6 +534,9 @@ class RemoteForegroundService : Service() {
       .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
       .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
       .also { addExitAction(it) }
+      .setCustomContentView(connectionViews)
+      .setCustomBigContentView(connectionViews)
+      .setStyle(NotificationCompat.DecoratedCustomViewStyle())
       .apply {
         packageManager.getLaunchIntentForPackage(packageName)?.let { intent ->
           setContentIntent(PendingIntent.getActivity(
